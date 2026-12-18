@@ -8,6 +8,7 @@ private let chatURL = URL(string: "https://chat.deepseek.com/")!
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var panel: ChatPanel!
+    private var updateTimer: Timer?
     private let contextMenu = NSMenu()
     private let autoStartItem = NSMenuItem(title: "登录时自动启动", action: #selector(toggleAutoStart), keyEquivalent: "")
     private let alwaysOnTopItem = NSMenuItem(title: "置顶显示", action: #selector(toggleAlwaysOnTop), keyEquivalent: "t")
@@ -29,6 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
             UpdateService.shared.checkForUpdates(automatically: true)
         }
+        updateTimer = Timer.scheduledTimer(timeInterval: 6 * 60 * 60,
+                                           target: self,
+                                           selector: #selector(periodicUpdateCheck),
+                                           userInfo: nil,
+                                           repeats: true)
+    }
+
+    @objc private func periodicUpdateCheck() {
+        UpdateService.shared.checkForUpdates(automatically: true)
     }
 
     @objc private func togglePanel() {
@@ -239,15 +249,17 @@ final class ChatPanel: NSPanel {
 final class UpdateService {
     static let shared = UpdateService()
     private let repository = "wjw1-Evan/DeepSeek-Bar"
+    private let minimumAutomaticCheckInterval: TimeInterval = 60 * 60
     private var isChecking = false
+    private var isUpdating = false
     private var isAutomaticCheck = false
 
     func checkForUpdates(automatically: Bool = false) {
-        guard !isChecking else { return }
+        guard !isChecking, !isUpdating else { return }
         if automatically {
             let key = "DeepSeekBar.lastAutomaticUpdateCheck"
             if let last = UserDefaults.standard.object(forKey: key) as? Date,
-               Date().timeIntervalSince(last) < 24 * 60 * 60 {
+               Date().timeIntervalSince(last) < minimumAutomaticCheckInterval {
                 return
             }
             UserDefaults.standard.set(Date(), forKey: key)
@@ -282,21 +294,21 @@ final class UpdateService {
                     if shouldShow { self.showMessage(title: "检查更新失败", message: "无法读取 GitHub Release。") }
                     return
                 }
-                let silentIfCurrent = self.isAutomaticCheck
+                let silent = self.isAutomaticCheck
                 self.isAutomaticCheck = false
-                self.handle(release, silentIfCurrent: silentIfCurrent)
+                self.handle(release, silent: silent)
             }
         }.resume()
     }
 
-    private func handle(_ release: GitHubRelease, silentIfCurrent: Bool) {
+    private func handle(_ release: GitHubRelease, silent: Bool) {
         guard let latestVersion = Self.normalizedVersion(release.tagName),
               let currentVersion = Self.normalizedVersion(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") else {
-            if !silentIfCurrent { showMessage(title: "检查更新失败", message: "Release 版本号格式无效。") }
+            report("检查更新失败", "Release 版本号格式无效。", silent: silent)
             return
         }
         guard Self.compare(latestVersion, isNewerThan: currentVersion) else {
-            if !silentIfCurrent { showMessage(title: "已是最新版本", message: "当前版本：\(currentVersion)") }
+            report("已是最新版本", "当前版本：\(currentVersion)", silent: silent)
             return
         }
 
@@ -306,31 +318,33 @@ final class UpdateService {
               let checksumURL = URL(string: checksumAsset.browserDownloadURL),
               Self.isGitHubReleaseAsset(downloadURL, version: release.tagName),
               Self.isGitHubReleaseAsset(checksumURL, version: release.tagName) else {
-            if !silentIfCurrent { showMessage(title: "发现新版本 \(latestVersion)", message: "Release 未提供 ZIP 安装包和 SHA-256 校验文件。") }
+            report("发现新版本 \(latestVersion)", "Release 未提供 ZIP 安装包和 SHA-256 校验文件。", silent: silent)
             return
         }
 
-        let prompt = NSAlert()
-        prompt.messageText = "发现 DeepSeek Bar \(latestVersion)"
-        prompt.informativeText = "当前版本：\(currentVersion)\n\n\(release.body ?? "")"
-        prompt.addButton(withTitle: "立即更新")
-        prompt.addButton(withTitle: "稍后")
-        guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        downloadAndInstall(downloadURL, checksumURL: checksumURL, expectedSize: asset.size, expectedVersion: latestVersion)
+        // Updates are installed without asking: download, verify, then relaunch.
+        downloadAndInstall(downloadURL,
+                           checksumURL: checksumURL,
+                           expectedSize: asset.size,
+                           expectedVersion: latestVersion,
+                           silent: silent)
     }
 
-    private func downloadAndInstall(_ url: URL, checksumURL: URL, expectedSize: Int, expectedVersion: String) {
+    private func downloadAndInstall(_ url: URL, checksumURL: URL, expectedSize: Int, expectedVersion: String, silent: Bool) {
+        isUpdating = true
         URLSession.shared.downloadTask(with: url) { [weak self] temporaryURL, response, error in
             Task { @MainActor in
                 guard let self else { return }
                 if let error {
-                    self.showMessage(title: "下载更新失败", message: error.localizedDescription)
+                    self.isUpdating = false
+                    self.report("下载更新失败", error.localizedDescription, silent: silent)
                     return
                 }
                 guard let response = response as? HTTPURLResponse,
                       (200..<300).contains(response.statusCode),
                       let temporaryURL else {
-                    self.showMessage(title: "下载更新失败", message: "GitHub 未返回有效安装包。")
+                    self.isUpdating = false
+                    self.report("下载更新失败", "GitHub 未返回有效安装包。", silent: silent)
                     return
                 }
                 do {
@@ -352,16 +366,19 @@ final class UpdateService {
                                     throw NSError(domain: "DeepSeekBar.Update", code: 2,
                                                   userInfo: [NSLocalizedDescriptionKey: "安装包 SHA-256 校验不匹配。"])
                                 }
-                                self.install(archive, expectedVersion: expectedVersion)
+                                self.install(archive, expectedVersion: expectedVersion, silent: silent)
                             } catch {
-                                self.showMessage(title: "更新校验失败", message: error.localizedDescription)
+                                self.isUpdating = false
+                                self.report("更新校验失败", error.localizedDescription, silent: silent)
                             }
                         case .failure(let error):
-                            self.showMessage(title: "更新校验失败", message: error.localizedDescription)
+                            self.isUpdating = false
+                            self.report("更新校验失败", error.localizedDescription, silent: silent)
                         }
                     }
                 } catch {
-                    self.showMessage(title: "更新安装失败", message: error.localizedDescription)
+                    self.isUpdating = false
+                    self.report("更新安装失败", error.localizedDescription, silent: silent)
                 }
             }
         }.resume()
@@ -387,15 +404,17 @@ final class UpdateService {
         }.resume()
     }
 
-    private func install(_ archive: URL, expectedVersion: String) {
+    private func install(_ archive: URL, expectedVersion: String, silent: Bool) {
         let appURL = Bundle.main.bundleURL
         guard appURL.pathExtension == "app", appURL.lastPathComponent == "DeepSeek Bar.app" else {
-            showMessage(title: "暂不能自动更新", message: "请先将 DeepSeek Bar.app 移入「应用程序」文件夹，再试一次。")
+            isUpdating = false
+            report("暂不能自动更新", "请先将 DeepSeek Bar.app 移入「应用程序」文件夹，再试一次。", silent: silent)
             return
         }
         let parentPath = appURL.deletingLastPathComponent().path
         guard FileManager.default.isWritableFile(atPath: parentPath) else {
-            showMessage(title: "暂不能自动更新", message: "应用所在文件夹没有写入权限。请将应用移到你的个人“应用程序”文件夹后重试。")
+            isUpdating = false
+            report("暂不能自动更新", "应用所在文件夹没有写入权限。请将应用移到你的个人“应用程序”文件夹后重试。", silent: silent)
             return
         }
         let scriptURL = FileManager.default.temporaryDirectory.appendingPathComponent("deepseekbar-update-\(UUID().uuidString).sh")
@@ -414,6 +433,7 @@ final class UpdateService {
         cleanup() {
           if [[ -d "$BACKUP" && ! -d "$APP" ]]; then mv "$BACKUP" "$APP"; fi
           rm -rf "$STAGE"
+          /usr/bin/open "$APP" 2>/dev/null || true
         }
         trap cleanup EXIT
         mkdir -p "$STAGE"
@@ -447,8 +467,15 @@ final class UpdateService {
             try process.run()
             NSApp.terminate(nil)
         } catch {
-            showMessage(title: "更新安装失败", message: error.localizedDescription)
+            isUpdating = false
+            report("更新安装失败", error.localizedDescription, silent: silent)
         }
+    }
+
+    private func report(_ title: String, _ message: String, silent: Bool) {
+        NSLog("[DeepSeekBar] %@: %@", title, message)
+        guard !silent else { return }
+        showMessage(title: title, message: message)
     }
 
     private func showMessage(title: String, message: String) {

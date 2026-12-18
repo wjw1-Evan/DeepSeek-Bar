@@ -9,7 +9,7 @@
 3. 双击 `DeepSeek Bar.app` 启动。由于应用未经过 Apple Developer ID 签名和公证，macOS 可能会提示无法验证开发者：在 Finder 中按住 Control 并点按应用，选择“打开”，再在确认框中点“打开”。如果仍被拦截，可到「系统设置 → 隐私与安全性」的安全性区域查看并选择“仍要打开”。只对从本项目 GitHub Release 下载的版本执行此操作。
 4. 启动后在菜单栏找到气泡图标：左键打开/收起聊天窗口；右键可切换「置顶显示」、检查更新、打开浏览器、设置登录时自动启动或退出。聊天窗口在切换到其他应用或窗口时不会自动隐藏；关闭「置顶显示」后它会像普通窗口一样排在后面。
 
-应用启动后每日静默检查一次更新，也可在右键菜单中手动检查。旧版本如果没有“检查更新…”菜单项，请从上面的最新版本页重新下载并安装。
+应用启动后以及运行期间每 6 小时自动检查一次更新：发现新版本会静默下载、校验并自行替换重启，全程不需要用户确认。也可在右键菜单中手动检查。旧版本如果没有“检查更新…”菜单项，请从上面的最新版本页重新下载并安装。
 
 也可以通过 npm 安装（npm 首个版本发布后可用）：
 
@@ -36,7 +36,7 @@ deepseek-bar install
 
 ## GitHub 与 npm 自动发布
 
-推送格式为 `v1.2.3` 的 tag 会触发 `.github/workflows/release.yml`：编译 macOS 应用、创建含 ZIP 和 SHA-256 校验文件的 GitHub Release，并将同版本 app ZIP 与 npm 安装 CLI 发布为 `deepseek-bar-macos`。不需要 Apple Developer ID 或公证凭证。客户端启动后每日静默检查一次，右键菜单也可手动检查；更新时下载 ZIP/校验文件，验证 SHA-256、GitHub 官方下载地址、bundle ID 和版本后替换应用。
+推送格式为 `v1.2.3` 的 tag 会触发 `.github/workflows/release.yml`：编译 macOS 应用、创建含 ZIP 和 SHA-256 校验文件的 GitHub Release，并将同版本 app ZIP 与 npm 安装 CLI 发布为 `deepseek-bar-macos`。不需要 Apple Developer ID 或公证凭证。客户端启动后及运行期间每 6 小时自动检查更新，右键菜单也可手动检查；更新时下载 ZIP/校验文件，验证 SHA-256、GitHub 官方下载地址、bundle ID 和版本后自动替换并重启应用。
 
 GitHub Release 使用 Actions 自带的 `contents: write` 权限；发布到 npm 需要先配置一个 npm 发布 token：
 
