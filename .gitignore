@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+.DS_Store
+DeepSeek Bar.app/
+release-artifacts/
+.secrets/
