@@ -22,19 +22,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right.fill",
-                                   accessibilityDescription: "DeepSeek Chat，按 Control + Option + D 打开窗口")
-            button.toolTip = "打开 DeepSeek 聊天窗口（⌃⌥D）"
-            button.setAccessibilityHelp("全局快捷键：Control + Option + D")
+                                   accessibilityDescription: "DeepSeek Chat，按 Control + Shift + D 打开窗口")
+            button.toolTip = "打开/关闭 DeepSeek 聊天窗口（⌃⇧D）"
+            button.setAccessibilityHelp("全局快捷键：Control + Shift + D 打开或关闭窗口")
             button.target = self
             button.action = #selector(togglePanel)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         globalHotKey = GlobalHotKey { [weak self] in
-            self?.showPanel()
+            self?.toggleChatWindow()
         }
         globalHotKey?.register(keyCode: UInt32(kVK_ANSI_D),
-                               modifiers: UInt32(controlKey | optionKey))
+                               modifiers: UInt32(controlKey | shiftKey))
 
         configureContextMenu()
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
@@ -56,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showContextMenu()
             return
         }
+        toggleChatWindow()
+    }
+
+    private func toggleChatWindow() {
         if panel.isVisible {
             panel.orderOut(nil)
         } else {
