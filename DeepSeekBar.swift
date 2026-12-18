@@ -1,7 +1,6 @@
 import AppKit
 import WebKit
 import ServiceManagement
-import Security
 
 private let chatURL = URL(string: "https://chat.deepseek.com/")!
 
@@ -26,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         configureContextMenu()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            UpdateService.shared.checkForUpdates(automatically: true)
+        }
     }
 
     @objc private func togglePanel() {
@@ -218,13 +220,24 @@ final class UpdateService {
     static let shared = UpdateService()
     private let repository = "wjw1-Evan/DeepSeek-Bar"
     private var isChecking = false
+    private var isAutomaticCheck = false
 
-    func checkForUpdates() {
+    func checkForUpdates(automatically: Bool = false) {
         guard !isChecking else { return }
+        if automatically {
+            let key = "DeepSeekBar.lastAutomaticUpdateCheck"
+            if let last = UserDefaults.standard.object(forKey: key) as? Date,
+               Date().timeIntervalSince(last) < 24 * 60 * 60 {
+                return
+            }
+            UserDefaults.standard.set(Date(), forKey: key)
+        }
         isChecking = true
+        isAutomaticCheck = automatically
         guard let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest") else {
             isChecking = false
-            showMessage(title: "检查更新失败", message: "更新服务地址无效。")
+            isAutomaticCheck = false
+            if !automatically { showMessage(title: "检查更新失败", message: "更新服务地址无效。") }
             return
         }
         var request = URLRequest(url: url)
@@ -235,45 +248,58 @@ final class UpdateService {
                 guard let self else { return }
                 self.isChecking = false
                 if let error {
-                    self.showMessage(title: "检查更新失败", message: error.localizedDescription)
+                    let shouldShow = !self.isAutomaticCheck
+                    self.isAutomaticCheck = false
+                    if shouldShow { self.showMessage(title: "检查更新失败", message: error.localizedDescription) }
                     return
                 }
                 guard let response = response as? HTTPURLResponse,
                       (200..<300).contains(response.statusCode),
                       let data,
                       let release = try? JSONDecoder().decode(GitHubRelease.self, from: data) else {
-                    self.showMessage(title: "检查更新失败", message: "无法读取 GitHub Release。")
+                    let shouldShow = !self.isAutomaticCheck
+                    self.isAutomaticCheck = false
+                    if shouldShow { self.showMessage(title: "检查更新失败", message: "无法读取 GitHub Release。") }
                     return
                 }
-                self.handle(release)
+                let silentIfCurrent = self.isAutomaticCheck
+                self.isAutomaticCheck = false
+                self.handle(release, silentIfCurrent: silentIfCurrent)
             }
         }.resume()
     }
 
-    private func handle(_ release: GitHubRelease) {
-        let latestVersion = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    private func handle(_ release: GitHubRelease, silentIfCurrent: Bool) {
+        guard let latestVersion = Self.normalizedVersion(release.tagName),
+              let currentVersion = Self.normalizedVersion(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") else {
+            if !silentIfCurrent { showMessage(title: "检查更新失败", message: "Release 版本号格式无效。") }
+            return
+        }
         guard Self.compare(latestVersion, isNewerThan: currentVersion) else {
-            showMessage(title: "已是最新版本", message: "当前版本：\(currentVersion)")
+            if !silentIfCurrent { showMessage(title: "已是最新版本", message: "当前版本：\(currentVersion)") }
             return
         }
 
-                guard let asset = release.assets.first(where: { $0.name == "DeepSeek-Bar-\(latestVersion).zip" }),
-              let downloadURL = URL(string: asset.browserDownloadURL) else {
-            showMessage(title: "发现新版本 \(latestVersion)", message: "Release 未提供 ZIP 安装包。")
+        guard let asset = release.assets.first(where: { $0.name == "DeepSeek-Bar-\(latestVersion).zip" }),
+              let checksumAsset = release.assets.first(where: { $0.name == asset.name + ".sha256" }),
+              let downloadURL = URL(string: asset.browserDownloadURL),
+              let checksumURL = URL(string: checksumAsset.browserDownloadURL),
+              Self.isGitHubReleaseAsset(downloadURL, version: release.tagName),
+              Self.isGitHubReleaseAsset(checksumURL, version: release.tagName) else {
+            if !silentIfCurrent { showMessage(title: "发现新版本 \(latestVersion)", message: "Release 未提供 ZIP 安装包和 SHA-256 校验文件。") }
             return
         }
 
         let prompt = NSAlert()
         prompt.messageText = "发现 DeepSeek Bar \(latestVersion)"
-        prompt.informativeText = "当前版本：\(currentVersion)\n\n\(release.body)"
+        prompt.informativeText = "当前版本：\(currentVersion)\n\n\(release.body ?? "")"
         prompt.addButton(withTitle: "立即更新")
         prompt.addButton(withTitle: "稍后")
         guard prompt.runModal() == .alertFirstButtonReturn else { return }
-        downloadAndInstall(downloadURL, expectedSize: asset.size)
+        downloadAndInstall(downloadURL, checksumURL: checksumURL, expectedSize: asset.size, expectedVersion: latestVersion)
     }
 
-    private func downloadAndInstall(_ url: URL, expectedSize: Int) {
+    private func downloadAndInstall(_ url: URL, checksumURL: URL, expectedSize: Int, expectedVersion: String) {
         URLSession.shared.downloadTask(with: url) { [weak self] temporaryURL, response, error in
             Task { @MainActor in
                 guard let self else { return }
@@ -297,7 +323,23 @@ final class UpdateService {
                     let archive = FileManager.default.temporaryDirectory.appendingPathComponent("DeepSeekBar-Update.zip")
                     try? FileManager.default.removeItem(at: archive)
                     try FileManager.default.moveItem(at: temporaryURL, to: archive)
-                    self.install(archive)
+                    self.downloadChecksum(checksumURL) { result in
+                        switch result {
+                        case .success(let expectedHash):
+                            do {
+                                let actualHash = try Self.sha256(of: archive)
+                                guard actualHash.caseInsensitiveCompare(expectedHash) == .orderedSame else {
+                                    throw NSError(domain: "DeepSeekBar.Update", code: 2,
+                                                  userInfo: [NSLocalizedDescriptionKey: "安装包 SHA-256 校验不匹配。"])
+                                }
+                                self.install(archive, expectedVersion: expectedVersion)
+                            } catch {
+                                self.showMessage(title: "更新校验失败", message: error.localizedDescription)
+                            }
+                        case .failure(let error):
+                            self.showMessage(title: "更新校验失败", message: error.localizedDescription)
+                        }
+                    }
                 } catch {
                     self.showMessage(title: "更新安装失败", message: error.localizedDescription)
                 }
@@ -305,21 +347,48 @@ final class UpdateService {
         }.resume()
     }
 
-    private func install(_ archive: URL) {
+    private func downloadChecksum(_ url: URL, completion: @escaping (Result<String, Error>) -> Void) {
+        URLSession.shared.dataTask(with: url) { data, response, error in
+            Task { @MainActor in
+                if let error { completion(.failure(error)); return }
+                guard let response = response as? HTTPURLResponse,
+                      (200..<300).contains(response.statusCode),
+                      let data,
+                      let text = String(data: data, encoding: .utf8),
+                      let hash = text.split(whereSeparator: \.isWhitespace).first,
+                      hash.count == 64,
+                      hash.allSatisfy({ $0.isHexDigit }) else {
+                    completion(.failure(NSError(domain: "DeepSeekBar.Update", code: 3,
+                                                 userInfo: [NSLocalizedDescriptionKey: "无法读取有效 SHA-256 校验文件。"])))
+                    return
+                }
+                completion(.success(String(hash)))
+            }
+        }.resume()
+    }
+
+    private func install(_ archive: URL, expectedVersion: String) {
         let appURL = Bundle.main.bundleURL
         guard appURL.pathExtension == "app", appURL.lastPathComponent == "DeepSeek Bar.app" else {
             showMessage(title: "暂不能自动更新", message: "请先将 DeepSeek Bar.app 移入「应用程序」文件夹，再试一次。")
+            return
+        }
+        let parentPath = appURL.deletingLastPathComponent().path
+        guard FileManager.default.isWritableFile(atPath: parentPath) else {
+            showMessage(title: "暂不能自动更新", message: "应用所在文件夹没有写入权限。请将应用移到你的个人“应用程序”文件夹后重试。")
             return
         }
         let scriptURL = FileManager.default.temporaryDirectory.appendingPathComponent("deepseekbar-update-\(UUID().uuidString).sh")
         let escapedApp = shellQuote(appURL.path)
         let escapedArchive = shellQuote(archive.path)
         let escapedScript = shellQuote(scriptURL.path)
+        let escapedVersion = shellQuote(expectedVersion)
         let body = """
         #!/bin/bash
         set -euo pipefail
         APP=\(escapedApp)
         ARCHIVE=\(escapedArchive)
+        EXPECTED_VERSION=\(escapedVersion)
         STAGE="${TMPDIR:-/tmp}/DeepSeekBar-stage-$$"
         BACKUP="${APP}.old-$$"
         cleanup() {
@@ -331,7 +400,11 @@ final class UpdateService {
         ditto -x -k "$ARCHIVE" "$STAGE"
         NEW_APP="$STAGE/DeepSeek Bar.app"
         if [[ ! -d "$NEW_APP" ]]; then echo "Archive is missing DeepSeek Bar.app" >&2; exit 1; fi
-        /usr/bin/codesign --verify --deep --strict "$NEW_APP"
+        BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$NEW_APP/Contents/Info.plist")
+        BUNDLE_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$NEW_APP/Contents/Info.plist")
+        [[ "$BUNDLE_ID" == "com.local.deepseekbar" ]]
+        [[ "$BUNDLE_VERSION" == "$EXPECTED_VERSION" ]]
+        [[ -x "$NEW_APP/Contents/MacOS/DeepSeekBar" ]]
         while /usr/bin/killall DeepSeekBar 2>/dev/null; do sleep 0.3; done
         mv "$APP" "$BACKUP"
         if mv "$NEW_APP" "$APP"; then
@@ -378,6 +451,40 @@ final class UpdateService {
         return false
     }
 
+    private static func normalizedVersion(_ value: String) -> String? {
+        let version = value.hasPrefix("v") || value.hasPrefix("V") ? String(value.dropFirst()) : value
+        let parts = version.split(separator: ".")
+        guard parts.count == 3,
+              parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }) else { return nil }
+        return version
+    }
+
+    private static func isGitHubReleaseAsset(_ url: URL, version: String) -> Bool {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme == "https",
+              components.host == "github.com" else { return false }
+        return components.path.hasPrefix("/wjw1-Evan/DeepSeek-Bar/releases/download/\(version)/")
+    }
+
+    private static func sha256(of file: URL) throws -> String {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/shasum")
+        process.arguments = ["-a", "256", file.path]
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
+              let line = String(data: data, encoding: .utf8),
+              let hash = line.split(whereSeparator: \.isWhitespace).first,
+              hash.count == 64 else {
+            throw NSError(domain: "DeepSeekBar.Update", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "无法计算安装包 SHA-256。"])
+        }
+        return String(hash)
+    }
+
     private func shellQuote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
@@ -385,7 +492,7 @@ final class UpdateService {
 
 private struct GitHubRelease: Decodable {
     let tagName: String
-    let body: String
+    let body: String?
     let assets: [Asset]
 
     struct Asset: Decodable {

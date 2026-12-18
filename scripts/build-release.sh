@@ -4,15 +4,19 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${VERSION:?VERSION is required (for example 1.0.0)}"
 BUILD_NUMBER="${BUILD_NUMBER:?BUILD_NUMBER is required}"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must be semantic x.y.z" >&2; exit 1; }
+[[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || { echo "BUILD_NUMBER must be numeric" >&2; exit 1; }
 APP_NAME="DeepSeek Bar"
-APP="$ROOT/$APP_NAME.app"
-ARTIFACTS="$ROOT/release-artifacts"
+PACKAGE_ROOT="$ROOT/.build/release-package"
+APP="$PACKAGE_ROOT/$APP_NAME.app"
+ARTIFACTS="$ROOT/release-artifacts/$VERSION"
 ARCHIVE_NAME="DeepSeek-Bar-${VERSION}.zip"
 
 cd "$ROOT"
 swift package resolve
 swift build -c release --product DeepSeekBar
 
+mkdir -p "$PACKAGE_ROOT" "$ROOT/release-artifacts"
 rm -rf "$APP" "$ARTIFACTS"
 mkdir -p "$APP/Contents/MacOS" "$ARTIFACTS"
 cp "$ROOT/Info.plist" "$APP/Contents/Info.plist"
@@ -22,15 +26,8 @@ cp "$ROOT/Info.plist" "$APP/Contents/Info.plist"
 
 cp "$ROOT/.build/release/DeepSeekBar" "$APP/Contents/MacOS/DeepSeekBar"
 
-: "${APPLE_SIGNING_IDENTITY:?Set APPLE_SIGNING_IDENTITY to a Developer ID Application identity}"
-codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$APP"
-codesign --verify --deep --strict --verbose=2 "$APP"
-
 ZIP="$ARTIFACTS/$ARCHIVE_NAME"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
-xcrun notarytool submit "$ZIP" --keychain-profile "${NOTARY_PROFILE:?Set NOTARY_PROFILE for notarization}" --wait
-xcrun stapler staple "$APP"
-rm -f "$ZIP"
-ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+shasum -a 256 "$ZIP" > "$ARTIFACTS/$ARCHIVE_NAME.sha256"
 
-echo "Built $ZIP"
+echo "Built unsigned $ZIP"

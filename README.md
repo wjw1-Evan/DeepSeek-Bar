@@ -18,22 +18,13 @@
 
 ## GitHub 自动发布
 
-推送格式为 `v1.2.3` 的 tag 会触发 `.github/workflows/release.yml`：编译 macOS 应用、Developer ID 签名、公证并创建含 ZIP 安装包的 GitHub Release。客户端通过 GitHub Releases API 检查版本、下载并安装 Release ZIP，不依赖外部自动更新框架。
+推送格式为 `v1.2.3` 的 tag 会触发 `.github/workflows/release.yml`：编译 macOS 应用并创建含 ZIP 安装包和 SHA-256 校验文件的 GitHub Release，不需要 Apple Developer ID 或公证凭证，也不需要额外 Actions secrets。客户端启动后每日静默检查一次，右键菜单也可手动检查；更新时下载 ZIP/校验文件，验证 SHA-256、GitHub 官方下载地址、bundle ID 和版本后替换应用。
 
-在目标仓库设置以下 GitHub Actions secrets 后才能发布：
-
-- `APPLE_CERTIFICATE_P12_BASE64`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`KEYCHAIN_PASSWORD`
-- `APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_SPECIFIC_PASSWORD`
-
-其中 `APPLE_SIGNING_IDENTITY` 填证书的完整名称（例如 `Developer ID Application: Example (TEAMID)`）；p12 先用 `base64 -i certificate.p12 | pbcopy` 编码后填入 `APPLE_CERTIFICATE_P12_BASE64`。GitHub 仓库需允许 Actions 创建 Release（workflow 有 `contents: write` 权限）。
-
-将 Apple Developer ID Application 证书导出为 p12 并 Base64 编码，相关密码、Apple ID、公证专用密码和 Team ID 作为对应 secret 添加。不要提交任何私钥、证书或密码。没有这些 secrets 时，GitHub Actions 无法签名/公证并发布正式安装包。
-
-准备好 secrets 后发布：
+发布工作流只需要 GitHub Actions 自带的 `contents: write` 权限，不需要配置 Apple 签名、公证或其他 Actions secrets。推送 tag 即可发布：
 
 ```bash
 git tag v1.0.1
 git push origin v1.0.1
 ```
 
-首次设置 GitHub 仓库 secrets 和 Apple 凭证后才可正式发布。未完成配置前仅有源码工作流，无法生成可供用户下载的发布版。
+**安全提示：** ZIP 未经过 Apple Developer ID 签名和公证，因此 macOS Gatekeeper 可能阻止首次打开，需要用户自行在系统设置中手动允许。更新器会校验 HTTPS 下载的 SHA-256 与同一 GitHub Release 提供的校验文件，并检查应用包标识和版本；同源哈希用于发现传输损坏，不是独立的发布者数字签名。不要通过脚本自动移除隔离属性或关闭 Gatekeeper。
