@@ -174,7 +174,7 @@ final class ChatPanel: NSPanel {
         webView = WKWebView(frame: .zero, configuration: configuration)
         let savedFrame = UserDefaults.standard.string(forKey: frameKey).flatMap(NSRectFromString)
         super.init(contentRect: savedFrame ?? NSRect(x: 0, y: 0, width: 440, height: 680),
-                   styleMask: [.titled, .closable, .resizable, .utilityWindow],
+                   styleMask: [.titled, .closable, .resizable],
                    backing: .buffered,
                    defer: false)
 
