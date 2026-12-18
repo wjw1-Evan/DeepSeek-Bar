@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panel: ChatPanel!
     private let contextMenu = NSMenu()
     private let autoStartItem = NSMenuItem(title: "登录时自动启动", action: #selector(toggleAutoStart), keyEquivalent: "")
+    private let alwaysOnTopItem = NSMenuItem(title: "置顶显示", action: #selector(toggleAlwaysOnTop), keyEquivalent: "t")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -45,12 +46,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func configureContextMenu() {
         contextMenu.addItem(NSMenuItem(title: "在浏览器中打开", action: #selector(openInBrowser), keyEquivalent: "b"))
         contextMenu.addItem(NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: ""))
+        alwaysOnTopItem.target = self
+        contextMenu.addItem(alwaysOnTopItem)
         autoStartItem.target = self
         contextMenu.addItem(autoStartItem)
         contextMenu.addItem(.separator())
         contextMenu.addItem(NSMenuItem(title: "退出 DeepSeek Bar", action: #selector(quit), keyEquivalent: "q"))
         contextMenu.delegate = self
         refreshAutoStartItem()
+        refreshAlwaysOnTopItem()
     }
 
     private func showContextMenu() {
@@ -63,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === contextMenu else { return }
         refreshAutoStartItem()
+        refreshAlwaysOnTopItem()
     }
 
     func menuDidClose(_ menu: NSMenu) {
@@ -111,6 +116,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func toggleAlwaysOnTop() {
+        panel.isAlwaysOnTop.toggle()
+        refreshAlwaysOnTopItem()
+    }
+
+    private func refreshAlwaysOnTopItem() {
+        alwaysOnTopItem.state = panel.isAlwaysOnTop ? .on : .off
+    }
+
     private func refreshAutoStartItem() {
         guard #available(macOS 13.0, *) else {
             autoStartItem.title = "登录时自动启动（需要 macOS 13+）"
@@ -145,6 +159,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 final class ChatPanel: NSPanel {
     private let webView: WKWebView
     private let frameKey = "DeepSeekBar.windowFrame"
+    private static let alwaysOnTopKey = "DeepSeekBar.alwaysOnTop"
+
+    var isAlwaysOnTop: Bool {
+        get { UserDefaults.standard.object(forKey: Self.alwaysOnTopKey) as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.alwaysOnTopKey)
+            level = newValue ? .floating : .normal
+        }
+    }
 
     init() {
         let configuration = WKWebViewConfiguration()
@@ -158,7 +181,9 @@ final class ChatPanel: NSPanel {
         title = "DeepSeek Chat"
         titleVisibility = .hidden
         isReleasedWhenClosed = false
-        level = .floating
+        // Keep the chat window visible even when another app or window has focus.
+        hidesOnDeactivate = false
+        level = isAlwaysOnTop ? .floating : .normal
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         minSize = NSSize(width: 360, height: 480)
         contentView = webView
