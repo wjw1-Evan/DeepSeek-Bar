@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   release:
@@ -19,6 +20,15 @@ jobs:
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           xcodebuild -version
+
+      - name: Verify npm publishing token is configured
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [[ -z "$NPM_TOKEN" ]]; then
+            echo "::error::Add the NPM_TOKEN Actions secret before pushing a release tag."
+            exit 1
+          fi
 
       - name: Build unsigned app
         env:
@@ -33,6 +43,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "release-artifacts/${GITHUB_REF_NAME#v}/"* \
-            --title "DeepSeek Bar $GITHUB_REF_NAME" \
-            --generate-notes
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "release-artifacts/${GITHUB_REF_NAME#v}/"* \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "release-artifacts/${GITHUB_REF_NAME#v}/"* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "DeepSeek Bar $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
+
+      - name: Set up Node.js for npm publishing
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Prepare npm package for this release
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p npm/assets
+          cp "release-artifacts/$VERSION/DeepSeek-Bar-$VERSION.zip" npm/assets/
+          cp "release-artifacts/$VERSION/DeepSeek-Bar-$VERSION.zip.sha256" npm/assets/
+          cd npm
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          npm test
+          npm pack --dry-run
+
+      - name: Publish installer and app bundle to npm
+        working-directory: npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance

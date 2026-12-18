@@ -28,6 +28,6 @@ cp "$ROOT/.build/release/DeepSeekBar" "$APP/Contents/MacOS/DeepSeekBar"
 
 ZIP="$ARTIFACTS/$ARCHIVE_NAME"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
-shasum -a 256 "$ZIP" > "$ARTIFACTS/$ARCHIVE_NAME.sha256"
+(cd "$ARTIFACTS" && shasum -a 256 "$ARCHIVE_NAME" > "$ARCHIVE_NAME.sha256")
 
 echo "Built unsigned $ZIP"

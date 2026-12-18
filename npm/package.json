@@ -1,0 +1,41 @@
+{
+  "name": "deepseek-bar-macos",
+  "version": "1.0.1",
+  "description": "Install the DeepSeek Bar macOS menu bar app",
+  "bin": {
+    "deepseek-bar": "./bin/deepseek-bar.js"
+  },
+  "files": [
+    "bin/deepseek-bar.js",
+    "assets/*.zip",
+    "assets/*.sha256",
+    "README.md"
+  ],
+  "os": [
+    "darwin"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --check bin/deepseek-bar.js"
+  },
+  "keywords": [
+    "deepseek",
+    "macos",
+    "menu-bar",
+    "installer"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wjw1-Evan/DeepSeek-Bar.git"
+  },
+  "homepage": "https://github.com/wjw1-Evan/DeepSeek-Bar#readme",
+  "bugs": {
+    "url": "https://github.com/wjw1-Evan/DeepSeek-Bar/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
