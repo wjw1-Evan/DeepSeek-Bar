@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#7C97FF"/>
+      <stop offset="0.55" stop-color="#4D6BFE"/>
+      <stop offset="1" stop-color="#2A3AC4"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.32" cy="0.22" r="0.75">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#E8EEFF"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6B88FF"/>
+      <stop offset="0.5" stop-color="#4D6BFE"/>
+      <stop offset="1" stop-color="#2F45D8"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#101B66" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="3"/>
+
+  <g filter="url(#soft)">
+    <path d="M 376 322 H 648 A 108 108 0 0 1 756 430 V 574 A 108 108 0 0 1 648 682 H 486
+             C 462 712 428 730 386 736 C 404 704 412 676 408 648
+             A 108 108 0 0 1 268 574 V 430 A 108 108 0 0 1 376 322 Z" fill="url(#bubble)"/>
+  </g>
+
+  <!-- wave -->
+  <path d="M 322 556 C 354 530 386 582 418 556 C 450 530 482 582 514 556 C 546 530 578 582 610 556 C 642 530 674 582 698 560"
+        fill="none" stroke="url(#ink)" stroke-width="24" stroke-linecap="round"/>
+
+  <!-- typing dots -->
+  <circle cx="444" cy="470" r="17" fill="#4D6BFE" fill-opacity="0.4"/>
+  <circle cx="512" cy="470" r="17" fill="#4D6BFE" fill-opacity="0.7"/>
+  <circle cx="580" cy="470" r="17" fill="#4D6BFE"/>
+</svg>

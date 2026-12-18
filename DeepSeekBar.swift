@@ -94,13 +94,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch SMAppService.mainApp.status {
             case .enabled:
                 try SMAppService.mainApp.unregister()
-            case .notRegistered:
-                try SMAppService.mainApp.register()
             case .requiresApproval:
                 SMAppService.openSystemSettingsLoginItems()
-            case .notFound:
-                throw NSError(domain: "DeepSeekBar", code: 1,
-                              userInfo: [NSLocalizedDescriptionKey: "请将 DeepSeek Bar.app 放在稳定的应用文件夹中后再设置自动启动。"])
+            case .notRegistered, .notFound:
+                // Some macOS versions report .notFound before the first
+                // registration, even though register() is still valid.
+                try SMAppService.mainApp.register()
             @unknown default:
                 throw NSError(domain: "DeepSeekBar", code: 2,
                               userInfo: [NSLocalizedDescriptionKey: "无法读取自动启动状态。"])
@@ -128,13 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .requiresApproval:
             autoStartItem.title = "自动启动待批准…"
             autoStartItem.state = .off
-        case .notRegistered:
+        case .notRegistered, .notFound:
             autoStartItem.title = "登录时自动启动"
             autoStartItem.state = .off
-        case .notFound:
-            autoStartItem.title = "自动启动不可用"
-            autoStartItem.state = .off
-            autoStartItem.isEnabled = false
         @unknown default:
             autoStartItem.title = "登录时自动启动"
             autoStartItem.state = .off
