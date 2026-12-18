@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import WebKit
 import ServiceManagement
 
@@ -9,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var panel: ChatPanel!
     private var updateTimer: Timer?
+    private var globalHotKey: GlobalHotKey?
     private let contextMenu = NSMenu()
     private let autoStartItem = NSMenuItem(title: "登录时自动启动", action: #selector(toggleAutoStart), keyEquivalent: "")
     private let alwaysOnTopItem = NSMenuItem(title: "置顶显示", action: #selector(toggleAlwaysOnTop), keyEquivalent: "t")
@@ -19,12 +21,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right.fill", accessibilityDescription: "DeepSeek Chat")
-            button.toolTip = "DeepSeek Chat"
+            button.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right.fill",
+                                   accessibilityDescription: "DeepSeek Chat，按 Control + Option + D 打开窗口")
+            button.toolTip = "打开 DeepSeek 聊天窗口（⌃⌥D）"
+            button.setAccessibilityHelp("全局快捷键：Control + Option + D")
             button.target = self
             button.action = #selector(togglePanel)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
+
+        globalHotKey = GlobalHotKey { [weak self] in
+            self?.showPanel()
+        }
+        globalHotKey?.register(keyCode: UInt32(kVK_ANSI_D),
+                               modifiers: UInt32(controlKey | optionKey))
 
         configureContextMenu()
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
@@ -162,6 +172,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quit() {
         NSApp.terminate(nil)
+    }
+}
+
+final class GlobalHotKey {
+    private var hotKeyRef: EventHotKeyRef?
+    private var eventHandler: EventHandlerRef?
+    private let action: @MainActor () -> Void
+
+    init(action: @escaping @MainActor () -> Void) {
+        self.action = action
+    }
+
+    func register(keyCode: UInt32, modifiers: UInt32) {
+        unregister()
+        let hotKeyID = EventHotKeyID(signature: OSType(0x44534252), id: 1) // "DSBR"
+        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID,
+                                        GetApplicationEventTarget(), 0, &hotKeyRef)
+        guard status == noErr else {
+            NSLog("[DeepSeekBar] RegisterEventHotKey failed: %d", status)
+            hotKeyRef = nil
+            return
+        }
+        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                      eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
+            guard let userData else { return noErr }
+            let hotKey = Unmanaged<GlobalHotKey>.fromOpaque(userData).takeUnretainedValue()
+            Task { @MainActor in
+                hotKey.action()
+            }
+            return noErr
+        }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
+    }
+
+    func unregister() {
+        if let hotKeyRef {
+            UnregisterEventHotKey(hotKeyRef)
+            self.hotKeyRef = nil
+        }
+        if let eventHandler {
+            RemoveEventHandler(eventHandler)
+            self.eventHandler = nil
+        }
     }
 }
 
