@@ -11,14 +11,14 @@
 
 应用启动后以及运行期间每 6 小时自动检查一次更新：发现新版本会静默下载、校验并自行替换重启，全程不需要用户确认。也可在右键菜单中手动检查。旧版本如果没有“检查更新…”菜单项，请从上面的最新版本页重新下载并安装。
 
-也可以通过 npm 安装（npm 首个版本发布后可用）：
+如果已安装 Node.js 18 或更新版本，也可以通过 npm 安装：
 
 ```bash
 npm install --global deepseek-bar-macos
 deepseek-bar install
 ```
 
-或直接运行 `npx --yes deepseek-bar-macos install`。替换已有应用前先退出 DeepSeek Bar，再执行 `deepseek-bar install --replace`。
+或直接运行 `npx --yes deepseek-bar-macos install`。安装器会把应用放进 `~/Applications` 并启动它。替换已有应用前先退出 DeepSeek Bar，再执行 `deepseek-bar install --replace`。
 
 ## 从源码构建（开发者）
 
@@ -42,13 +42,13 @@ GitHub Release 使用 Actions 自带的 `contents: write` 权限；发布到 npm
 
 1. 在 npmjs.com 登录或创建 npm 账号，为 `deepseek-bar-macos` 创建具有发布权限的 granular access token。
 2. 在 GitHub 仓库「Settings → Secrets and variables → Actions」新增 repository secret，名称设为 `NPM_TOKEN`，值填入 npm token。**不要把 token 发到聊天或提交进源码。**
-3. 配置完成后推送新的版本 tag：
+3. 配置完成后推送新的版本 tag（版本号换成要发布的新版本）：
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.9
+git push origin v1.0.9
 ```
 
-当前 GitHub `v1.0.1` Release 创建于 npm 集成前；npm 包会从配置好 `NPM_TOKEN` 后的下一个新 tag（例如 `v1.0.2`）开始自动发布。workflow 使用 npm provenance。
+npm 包与 GitHub Release 使用同一个 tag 版本号同步发布。workflow 使用 npm provenance。
 
 **安全提示：** ZIP 未经过 Apple Developer ID 签名和公证，因此 macOS Gatekeeper 可能阻止首次打开，需要用户自行在系统设置中手动允许。更新器和 npm 安装器会校验 SHA-256 与同一 Release/ npm 包中的校验文件，并检查应用包标识和版本；同源哈希用于发现传输损坏，不是独立的发布者数字签名。不要通过脚本自动移除隔离属性或关闭 Gatekeeper。
