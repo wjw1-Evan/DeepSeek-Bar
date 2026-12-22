@@ -279,7 +279,7 @@ final class GlobalHotKey {
 }
 
 @MainActor
-final class ChatPanel: NSPanel {
+final class ChatPanel: NSPanel, WKNavigationDelegate {
     private let webView: WKWebView
     private let frameKey = "DeepSeekBar.windowFrame"
     private static let alwaysOnTopKey = "DeepSeekBar.alwaysOnTop"
@@ -290,6 +290,20 @@ final class ChatPanel: NSPanel {
             UserDefaults.standard.set(newValue, forKey: Self.alwaysOnTopKey)
             level = newValue ? .floating : .normal
         }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let opensNewWindow = action.targetFrame == nil
+        if let url = action.request.url,
+           let scheme = url.scheme?.lowercased(),
+           scheme == "https" || scheme == "http",
+           opensNewWindow || (action.navigationType == .linkActivated && url.host != chatURL.host) {
+            decisionHandler(.cancel)
+            NSWorkspace.shared.open(url)
+            return
+        }
+        decisionHandler(.allow)
     }
 
     init() {
@@ -353,6 +367,7 @@ final class ChatPanel: NSPanel {
         level = isAlwaysOnTop ? .floating : .normal
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         minSize = NSSize(width: 360, height: 480)
+        webView.navigationDelegate = self
         contentView = webView
         webView.load(URLRequest(url: chatURL))
 
