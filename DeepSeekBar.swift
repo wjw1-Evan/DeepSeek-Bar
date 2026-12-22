@@ -294,6 +294,50 @@ final class ChatPanel: NSPanel {
 
     init() {
         let configuration = WKWebViewConfiguration()
+        // WebKit can end composition just before dispatching the confirming Enter.
+        let imeGuard = """
+        (() => {
+            if (location.hostname !== 'chat.deepseek.com') return;
+            let composing = null;
+            let ended = null;
+            let blocked = null;
+            window.addEventListener('compositionstart', e => {
+                composing = e.target;
+                ended = null;
+            }, true);
+            window.addEventListener('compositionend', e => {
+                composing = null;
+                ended = e.target;
+                setTimeout(() => { ended = null; }, 50);
+            }, true);
+            window.addEventListener('keydown', e => {
+                const justEnded = ended === e.target;
+                ended = null;
+                if (!e.repeat) blocked = null;
+                if (e.key !== 'Enter' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+                if (e.isComposing || e.keyCode === 229 || composing === e.target ||
+                    justEnded || blocked === e.target) {
+                    blocked = e.target;
+                    // Leave the native IME free to commit its text.
+                    e.stopImmediatePropagation();
+                }
+            }, true);
+            for (const type of ['keypress', 'keyup']) {
+                window.addEventListener(type, e => {
+                    if (type === 'keyup') ended = null;
+                    if (blocked !== e.target || e.key !== 'Enter') return;
+                    e.stopImmediatePropagation();
+                    if (type === 'keyup') blocked = null;
+                }, true);
+            }
+            window.addEventListener('blur', () => {
+                composing = ended = blocked = null;
+            });
+        })();
+        """
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: imeGuard, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
         webView = WKWebView(frame: .zero, configuration: configuration)
         let savedFrame = UserDefaults.standard.string(forKey: frameKey).flatMap(NSRectFromString)
         super.init(contentRect: savedFrame ?? NSRect(x: 0, y: 0, width: 440, height: 680),
